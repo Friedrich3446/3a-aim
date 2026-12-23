@@ -92,7 +92,7 @@ macOS / Linux 的 `install.sh` 支持 `--check`、`--uninstall`、`--target <ski
 
 ## 版本
 
-当前版本 **0.3.1**。完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **0.3.2**。完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 隐私
 

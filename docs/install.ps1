@@ -1,9 +1,9 @@
-﻿# 3a-aim installer / updater  (Windows PowerShell 5.1+)
+# 3a-aim installer / updater  (Windows PowerShell 5.1+)
 #
-# 一行安装（永远取最新版）：
+# One-line install (always gets the latest version):
 #   irm https://Friedrich3446.github.io/3a-aim/install.ps1 | iex
 #
-# 把本文件另存到本地后，可带参数运行：
+# Save this file locally to use options:
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Check
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -AutoUpdate
@@ -11,8 +11,11 @@
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Target D:\my\skills
 #
-# 走的是 api.github.com（不是 github.com / raw.githubusercontent.com），
-# 因为后者在部分网络下访问不了。下载的压缩包会校验 SHA256。
+# NOTE: keep this file pure ASCII. `irm ... | iex` can mis-decode UTF-8 bytes
+# when the response has no charset, which breaks parsing. All messages are English.
+#
+# Downloads go through api.github.com (not github.com / raw.githubusercontent.com),
+# because those are unreachable on some networks. The zip is checked against SHA256.
 
 param(
   [string]$Target = (Join-Path $env:USERPROFILE ".dsh\skills"),
@@ -44,7 +47,7 @@ function Get-InstalledVersion {
 function Get-ReleaseInfo {
   $h = @{ "User-Agent" = $ua; "Accept" = "application/vnd.github+json" }
   $r = Invoke-RestMethod -Uri "$api/releases/latest" -Headers $h -TimeoutSec 30
-  if ($null -eq $r -or -not $r.tag_name) { throw "GitHub API 没有返回 release。" }
+  if ($null -eq $r -or -not $r.tag_name) { throw "GitHub API did not return a release." }
   $ver = ([string]$r.tag_name).TrimStart("v", "V")
   $zip = $null
   $sums = $null
@@ -52,14 +55,14 @@ function Get-ReleaseInfo {
     if ($a.name -eq "3a-aim.zip") { $zip = $a }
     if ($a.name -eq "SHA256SUMS.txt") { $sums = $a }
   }
-  if ($null -eq $zip) { throw "latest release 里找不到 3a-aim.zip" }
+  if ($null -eq $zip) { throw "latest release has no 3a-aim.zip asset" }
   $sumsUrl = $null
   if ($null -ne $sums) { $sumsUrl = [string]$sums.url }
   return [pscustomobject]@{
-    Version  = $ver
-    ZipUrl   = [string]$zip.url
-    SumsUrl  = $sumsUrl
-    HtmlUrl  = [string]$r.html_url
+    Version = $ver
+    ZipUrl  = [string]$zip.url
+    SumsUrl = $sumsUrl
+    HtmlUrl = [string]$r.html_url
   }
 }
 
@@ -78,9 +81,9 @@ function Register-AutoUpdate {
   $tr = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runner`""
   & schtasks.exe /Create /TN $taskName /SC DAILY /ST 09:00 /TR $tr /F | Out-Null
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "计划任务注册失败（schtasks 返回 $LASTEXITCODE）。"
+    Write-Host "Could not register the scheduled task (schtasks exit $LASTEXITCODE)."
   } else {
-    Write-Host "已注册每日自动更新：计划任务 $taskName（每天 09:00 检查，有新版就装）。"
+    Write-Host "Daily auto-update registered: scheduled task $taskName (09:00, installs when a newer version exists)."
   }
 }
 
@@ -88,7 +91,7 @@ function Remove-AutoUpdate {
   & schtasks.exe /Delete /TN $taskName /F 2>$null | Out-Null
   $runner = Join-Path (Join-Path $env:LOCALAPPDATA "3a-aim") "auto-update.ps1"
   if (Test-Path -LiteralPath $runner) { Remove-Item -LiteralPath $runner -Force }
-  Write-Host "已取消每日自动更新（若本来没开过，忽略即可）。"
+  Write-Host "Daily auto-update removed (ignore if it was never enabled)."
 }
 
 if ($RemoveAutoUpdate) { Remove-AutoUpdate; return }
@@ -96,9 +99,9 @@ if ($RemoveAutoUpdate) { Remove-AutoUpdate; return }
 if ($Uninstall) {
   if (Test-Path -LiteralPath $dest) {
     Remove-Item -LiteralPath $dest -Recurse -Force
-    Write-Host "已卸载：$dest"
+    Write-Host "Uninstalled: $dest"
   } else {
-    Write-Host "未安装：$dest"
+    Write-Host "Not installed: $dest"
   }
   return
 }
@@ -106,30 +109,33 @@ if ($Uninstall) {
 try {
   $rel = Get-ReleaseInfo
 } catch {
-  throw "取不到 latest release（$api/releases/latest）：$($_.Exception.Message)"
+  throw "Could not read the latest release ($api/releases/latest): $($_.Exception.Message)"
 }
 $latest = $rel.Version
 $installed = Get-InstalledVersion
 
 if ($Check) {
   if ($installed) {
-    Write-Host "已安装：$installed   （$dest）"
-    Write-Host "最新版本：$latest"
-    if ($installed -eq $latest) { Write-Host "已是最新。" } else { Write-Host "有新版本——重新运行安装命令即可升级。" }
+    Write-Host "Installed: $installed   ($dest)"
+    Write-Host "Latest:    $latest"
+    if ($installed -eq $latest) { Write-Host "Up to date." } else { Write-Host "Update available - run the install command again." }
+  } elseif (Test-Path -LiteralPath $dest) {
+    Write-Host "Installed (older copy, no VERSION file): $dest"
+    Write-Host "Latest: $latest - run the install command to update."
   } else {
-    Write-Host "尚未安装。最新版本：$latest"
+    Write-Host "Not installed. Latest: $latest"
   }
   return
 }
 
-Write-Host "下载 3a-aim $latest ..."
+Write-Host "Downloading 3a-aim $latest ..."
 $tmp = Join-Path $env:TEMP ("3a-aim-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {
   $zip = Join-Path $tmp "3a-aim.zip"
   Save-Asset -AssetUrl $rel.ZipUrl -Path $zip
 
-  # SHA256（能取到校验文件就校验，取不到就跳过）
+  # SHA256 (verify when the checksum file is available; otherwise skip)
   if ($rel.SumsUrl) {
     try {
       $sumsFile = Join-Path $tmp "SHA256SUMS.txt"
@@ -139,12 +145,12 @@ try {
       if ($line) {
         $want = ($line -split "\s+")[0].Trim().ToLowerInvariant()
         $got = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($want -ne $got) { throw "SHA256 不一致（期望 $want，实际 $got）" }
-        Write-Host "SHA256 校验通过。"
+        if ($want -ne $got) { throw "SHA256 mismatch (expected $want, got $got)" }
+        Write-Host "SHA256 verified."
       }
     } catch {
-      if ($_.Exception.Message -like "SHA256 不一致*") { throw }
-      Write-Host "（没取到校验文件，跳过校验）"
+      if ($_.Exception.Message -like "SHA256 mismatch*") { throw }
+      Write-Host "(checksum file unavailable - skipped)"
     }
   }
 
@@ -152,7 +158,7 @@ try {
   $src = Join-Path $tmp $SkillName
   if (-not (Test-Path -LiteralPath (Join-Path $src "SKILL.md"))) {
     $f = Get-ChildItem -LiteralPath $tmp -Recurse -Filter "SKILL.md" | Select-Object -First 1
-    if ($null -eq $f) { throw "下载包里没有 SKILL.md" }
+    if ($null -eq $f) { throw "The downloaded zip has no SKILL.md" }
     $src = $f.Directory.FullName
   }
 
@@ -163,9 +169,9 @@ try {
 
   $n = (Get-ChildItem -LiteralPath $dest -Recurse -File).Count
   Write-Host ""
-  Write-Host "已安装 3a-aim $latest → $dest（$n 个文件）"
-  if ($installed) { Write-Host "（之前是 $installed）" }
-  Write-Host "开一个新会话，说一句「我想做一个……」，看它是不是只问你一个问题。"
+  Write-Host "Installed 3a-aim $latest -> $dest ($n files)"
+  if ($installed) { Write-Host "(was $installed)" }
+  Write-Host "Open a new chat and say: I want to build something that matters."
 } finally {
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -173,5 +179,5 @@ try {
 if ($AutoUpdate) {
   Register-AutoUpdate
 } else {
-  Write-Host "想每天自动检查更新：把 install.ps1 另存后运行  .\install.ps1 -AutoUpdate"
+  Write-Host "To auto-check daily: save install.ps1 and run  .\install.ps1 -AutoUpdate"
 }
