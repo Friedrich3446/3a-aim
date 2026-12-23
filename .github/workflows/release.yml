@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build assets
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d ' \r\n' < VERSION)"
+          if [ "v$VERSION" != "${GITHUB_REF_NAME}" ]; then
+            echo "VERSION ($VERSION) does not match tag (${GITHUB_REF_NAME})" >&2
+            exit 1
+          fi
+          zip -rq 3a-aim.zip 3a-aim
+          cp "单文件版.md" 3a-aim-single.md
+          sha256sum 3a-aim.zip 3a-aim-single.md > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            3a-aim.zip 3a-aim-single.md SHA256SUMS.txt \
+            --title "3a-aim ${GITHUB_REF_NAME}" \
+            --generate-notes
